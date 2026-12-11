@@ -1,4 +1,5 @@
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -48,3 +49,14 @@ class AudioTranscriptionClientProtocol(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class VideoOutput:
+    width: int
+    height: int
+    duration: int
+    generate_audio: bool = False
+
+
+class VideoModelClientProtocol(Protocol):
+    async def generate(self, image_url: str, prompt: str, output: VideoOutput) -> bytes:
+        ...

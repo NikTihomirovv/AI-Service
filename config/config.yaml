@@ -1,3 +1,17 @@
+video:
+  public_base_url: ""
+  temporary_directory: "/tmp/ai-service-assets"
+  image_ttl_seconds: 900
+  max_image_bytes: 10485760
+  max_video_bytes: 52428800
+  model: "seedance-2.0"
+  poll_interval_seconds: 5
+  timeout_seconds: 600
+  duration_container_tolerance_seconds: 0.01
+  max_source_dimension_deviation: 0.05
+  max_source_aspect_ratio_deviation: 0.03
+  processing_timeout_seconds: 120
+
 image_provider: "provod"
 text_provider: "provod"
 transcription_provider: "whisper"

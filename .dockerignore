@@ -5,3 +5,4 @@ __pycache__/
 .git/
 .env
 .pytest_cache/
+animation_test*.mp4

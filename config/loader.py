@@ -2,13 +2,42 @@
 import os
 import math
 from pathlib import Path
+from dataclasses import fields
 
 import yaml
 
 from config.dataclasses import (AlignmentConfig, AppConfig, OllamaConfig, PollinationsConfig,
-                                ProvodConfig, WhisperConfig)
+                                ProvodConfig, VideoConfig, WhisperConfig)
 
 CONFIG_PATH = Path(__file__).resolve().parent / "config.yaml"
+
+
+def load_video_config(data: dict) -> VideoConfig:
+    values = {}
+    for field in fields(VideoConfig):
+        value = os.getenv(f"VIDEO_{field.name.upper()}", data.get(field.name, field.default))
+        values[field.name] = type(field.default)(value)
+    address_file = os.getenv("VIDEO_PUBLIC_BASE_URL_FILE")
+    if address_file:
+        try:
+            values["public_base_url"] = Path(address_file).read_text(encoding="ascii").strip()
+        except (OSError, UnicodeError):
+            values["public_base_url"] = ""
+    config = VideoConfig(**values)
+    for value in (config.image_ttl_seconds, config.max_image_bytes, config.max_video_bytes,
+                  config.poll_interval_seconds, config.timeout_seconds, config.processing_timeout_seconds):
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError("Video limits and timeouts must be positive and finite")
+    if config.image_ttl_seconds <= config.timeout_seconds:
+        raise ValueError("VIDEO_IMAGE_TTL_SECONDS must exceed VIDEO_TIMEOUT_SECONDS")
+    if not 0 <= config.duration_container_tolerance_seconds <= 0.1:
+        raise ValueError("VIDEO_DURATION_CONTAINER_TOLERANCE_SECONDS must be between 0 and 0.1")
+    for name in ("max_source_dimension_deviation", "max_source_aspect_ratio_deviation"):
+        if not 0 <= getattr(config, name) < 1:
+            raise ValueError(f"VIDEO_{name.upper()} must be at least 0 and less than 1")
+    if not config.temporary_directory.strip() or not config.model.strip():
+        raise ValueError("Video model and temporary directory must be set")
+    return config
 
 
 def load_config() -> AppConfig:
@@ -41,4 +70,5 @@ def load_config() -> AppConfig:
         provod=ProvodConfig(**data["provod"]),
         transcription_provider=data.get("transcription_provider", "whisper"),
         alignment=alignment,
+        video=load_video_config(data.get("video", {})),
     )

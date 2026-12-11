@@ -1,0 +1,4 @@
+# PyPI wheels for Python 3.12 on Linux amd64 and arm64.
+ctranslate2==4.9.0 \
+    --hash=sha256:5d9b3edd73ba665f16a19cd3a498ce74fbfb6204bc0ac321f00f2600a41e8810 \
+    --hash=sha256:a2488042f823647050f1e55bb598da8326e14a691a14661f555624b3b2e51fac

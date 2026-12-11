@@ -224,3 +224,95 @@ AI-Service разрабатывается как самостоятельный 
 
 
 VideoMaker should send full audio and corresponding complete lyrics with `language=ru`, then crop audio and shift timestamps relative to the requested interval after receiving AI-Service results. VideoMaker source is absent from this repository.
+
+## Анимация изображения через Provod AI
+
+`POST /api/v1/images/animate` принимает пять обязательных полей `multipart/form-data`: `file` (изображение), `prompt` (описание анимации), `width` и `height` (положительные целые числа в пикселях), `duration` (положительное целое число в секундах). Необязательное поле `generate_audio` принимает `true` или `false`, по умолчанию `false`. Запрос ждёт завершения генерации и возвращает JSON `{"video_base64":"..."}`. Поддерживаются статичные JPEG, PNG и WebP от 300×300 пикселей, до 25 мегапикселей. По умолчанию исходник ограничен 10 МиБ, видео — 50 МиБ до кодирования в Base64.
+
+Сервис проверяет изображение и сохраняет исходные байты в локальном `tmpfs` контейнера. Provod получает HTTPS-ссылку на `GET /api/v1/assets/temporary/{token}`, где случайный токен служит ключом доступа на время задачи. Ссылку можно использовать несколько раз. Сервис удаляет файл после завершения или ошибки, а фоновая задача проверяет просроченные файлы каждые 30 секунд. Ответы выдачи содержат `Cache-Control: no-store`.
+
+Клиент сверяет точный размер, длительность и поддержку первого кадра по `GET /v1/videos/models`. Для допустимого размера он передаёт Provod соответствующие `resolution` и `aspect_ratio`, а также запрошенную `duration`. При неподдерживаемых параметрах API возвращает `422` до создания платной задачи. Затем клиент создаёт одну задачу, опрашивает статус и скачивает результат по авторизованному API. [Модель Seedance 2.0](https://provod.ai/ru/models/bytedance/seedance-2.0) · [Параметры запроса](https://provod.ai/ru/docs/video-generation) · [Каталог и возможности моделей](https://provod.ai/ru/docs/videos) · [Статусы и скачивание](https://provod.ai/en/docs/video-jobs)
+
+Размеры ниже получены из каталога `seedance-2.0`. Для каждого уровня каталог указывает длительности от 4 до 15 секунд с шагом в одну секунду. При каждом запросе сервис сверяется с текущим каталогом.
+
+| Уровень | Размеры (ширина × высота, пиксели) |
+| --- | --- |
+| 480p | 480×480, 480×640, 480×854, 640×480, 854×480, 1120×480 |
+| 720p | 720×720, 720×960, 720×1280, 720×1680, 960×720, 1280×720, 1680×720 |
+| 1080p | 1080×1080, 1080×1440, 1080×1920, 1440×1080, 1920×1080, 2520×1080 |
+| 4K | 2160×2160, 2160×2880, 2160×3840, 2880×2160, 3840×2160, 5040×2160 |
+
+После скачивания сервис проверяет контейнер и декодирует видео. Если исходные размеры отличаются не более чем на `VIDEO_MAX_SOURCE_DIMENSION_DEVIATION` по каждой оси (5% по умолчанию), а пропорции отличаются не более чем на `VIDEO_MAX_SOURCE_ASPECT_RATIO_DEVIATION` (3%), FFmpeg пропорционально масштабирует кадр до заполнения целевого прямоугольника и обрезает его по центру. Сервис сверяет итоговый размер, число кадров, FPS и длительность. Допуск по длительности равен одному кадру плюс `VIDEO_DURATION_CONTAINER_TOLERANCE_SECONDS` (0,01 с). Существенное расхождение или повреждение видео возвращает `502`. Если размеры и звук уже соответствуют запросу, возвращаются исходные байты. При одном лишь удалении звука видеопоток копируется без перекодирования. Локальная обработка FFmpeg ограничена `VIDEO_PROCESSING_TIMEOUT_SECONDS` (120 с).
+
+Для Seedance 2.0 клиент передаёт Provod документированный булев флаг `generate_audio` в теле `POST /v1/videos`. При `true` сервис сохраняет полученные аудиодорожки без перекодирования и возвращает `502`, если провайдер не прислал ни одной. При `false` сервис запрашивает отключение звука и удаляет дорожки локально, если провайдер их всё же вернул. Для модели без поддержки управления звуком запрос с `true` возвращает `422` до создания задачи, а при `false` применяется локальное удаление. По документации Provod для Seedance отключение звука не меняет ставку токена. Итоговое списание смотрите в истории баланса. [Параметры Видео API](https://provod.ai/ru/api/video) · [Звук и тарифы Seedance](https://provod.ai/ru/models/seedance) · [Стоимость и баланс](https://provod.ai/ru/docs/videos)
+
+Настройки `video` в `config/config.yaml` переопределяются переменными `VIDEO_*` из `.env.example`. `VIDEO_IMAGE_TTL_SECONDS` должен превышать `VIDEO_TIMEOUT_SECONDS` (по умолчанию 900 и 600 секунд). При переопределении `VIDEO_TEMPORARY_DIRECTORY` укажите каталог внутри `/tmp/ai-service-assets` или настройте отдельное монтирование `tmpfs` для нового пути. Клиенту, вызывающему API, нужен таймаут с запасом относительно `VIDEO_TIMEOUT_SECONDS`. Таймаут AI-Service завершает ожидание и удаляет исходник. Задача на стороне Provod может продолжиться.
+
+### Локальная разработка с localhost.run
+
+Запустите AI-Service, защищённый nginx и SSH-коннектор одной командой.
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.localhost-run.yml --profile localhost-run up -d --build
+docker compose -f docker-compose.yml -f docker-compose.localhost-run.yml --profile localhost-run logs -f localhost-run
+```
+
+Коннектор подключается по SSH к localhost.run, сверяет опубликованный отпечаток ключа сервера и перенаправляет запросы только на `temporary-assets:8080`. Публичный HTTPS-адрес появляется в логах как `VIDEO_PUBLIC_BASE_URL=...` и атомарно записывается в общий том. API перечитывает адрес при каждом запросе анимации. В этом режиме `VIDEO_PUBLIC_BASE_URL_FILE` имеет приоритет над статическим `VIDEO_PUBLIC_BASE_URL` из `.env`. [HTTP-туннели localhost.run](https://localhost.run/docs/http-tunnels) · [Ключ SSH-сервера](https://localhost.run/docs/security)
+
+После разрыва SSH коннектор удаляет опубликованный адрес и повторяет подключение через 5 секунд. При восстановлении новый адрес применяется без изменения `.env` и перезапуска API. Перед созданием задачи Provod сервис скачивает временный файл по HTTPS и проверяет его MIME-тип и точное совпадение байтов. Если адрес отсутствует или файл не скачивается, генерация возвращает `503`. Если туннель оборвётся после передачи задачи Provod, активной задаче может понадобиться исходная ссылка.
+
+Для остановки локального профиля используйте те же параметры `-f` и `--profile localhost-run` с командой `stop`. Для Cloudflare запускайте базовый `docker-compose.yml` с одним из профилей ниже и задавайте статический HTTPS-адрес в `.env`.
+
+### Постоянный Cloudflare Tunnel
+
+1. Создайте удалённо управляемый Cloudflare Tunnel в панели Cloudflare One и получите токен коннектора. Для постоянного адреса потребуется домен в Cloudflare. [Настройка Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/get-started/)
+2. Добавьте публичный hostname, например `assets.example.com`, с origin `http://temporary-assets:8080`. Разрешите анонимный GET по этому hostname, чтобы Provod мог обратиться к файлу по токену. Если на hostname настроены правила кеширования Cloudflare, примените bypass cache для `/api/v1/assets/temporary/*`.
+3. Заполните локальный `.env` по `.env.example`. Укажите `CLOUDFLARE_TUNNEL_TOKEN`, `VIDEO_PUBLIC_BASE_URL=https://assets.example.com` и `PROVOD_API_KEY`. В `VIDEO_PUBLIC_BASE_URL` указывается только HTTPS origin.
+4. Запустите сервисы и убедитесь, что коннектор подключился.
+
+   ```powershell
+   docker compose --profile tunnel up -d --build
+   docker compose logs cloudflared
+   ```
+
+5. Проверьте публичный адрес. Запросы к `/health`, `/docs`, `/openapi.json` и к неизвестному токену должны вернуть 404. Прокси пропускает только GET с 64-символьным токеном в пути временного изображения. Клиентские запросы анимации направляйте на обычный адрес API.
+
+### Quick Tunnel для локальной разработки
+
+1. Запустите профиль Quick Tunnel и скопируйте HTTPS-адрес `*.trycloudflare.com` из логов. [Документация Quick Tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
+
+   ```powershell
+   docker compose --profile tunnel-quick up -d --build
+   docker compose logs cloudflared-quick
+   ```
+
+2. Запишите адрес в `VIDEO_PUBLIC_BASE_URL` и укажите `PROVOD_API_KEY` в локальном `.env`. Пересоздайте только API, чтобы сохранить работающий туннель и его адрес.
+
+   ```powershell
+   docker compose --profile tunnel-quick up -d --no-deps --force-recreate ai-service
+   ```
+
+3. После перезапуска Quick Tunnel проверьте адрес в логах и при необходимости обновите `.env`. Для запуска AI-Service без туннеля используйте `docker compose up -d --build`. Если `VIDEO_PUBLIC_BASE_URL` пуст, запрос анимации вернёт 503 с именем требуемой переменной.
+
+Если адрес выдан, но возвращает `530`, проверьте в логах `cloudflared-quick` регистрацию соединения с Cloudflare. Коннектору нужен исходящий доступ к Cloudflare Tunnel на порту 7844 по UDP для QUIC или по TCP для HTTP/2. [Диагностика подключения Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/troubleshooting/)
+
+При `530` с внутренним кодом `1033` запустите `cloudflared tunnel diag` на хосте и проверьте результаты `DNS Resolution`, `UDP Connectivity` и `TCP Connectivity` в логах контейнера. Выданный Quick Tunnel URL и доступность API Cloudflare на порту 443 сами по себе не подтверждают соединение с edge. Если UDP недоступен, для отдельной пробы задайте `--protocol http2`. Если TLS на TCP 7844 тоже обрывается, проверьте маршрут и политику VPN или прокси для обоих регионов Cloudflare. [Предварительные проверки](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/troubleshoot-tunnels/connectivity-prechecks/) · [Ошибка 1033](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1033/)
+
+Для временного резервного HTTPS-адреса можно использовать localhost.run через SSH с перенаправлением на `temporary-assets:8080` из сети `tunnel_egress`. Сверьте ключ SSH-сервера с опубликованным отпечатком и проверьте, что через новый адрес выдаётся только тестовый временный файл, а служебные маршруты и удалённый токен возвращают 404. Бесплатный адрес localhost.run может меняться. [HTTP-туннели localhost.run](https://localhost.run/docs/http-tunnels) · [Проверка ключа SSH](https://localhost.run/docs/security)
+
+Сборка Docker устанавливает CTranslate2 4.9.0 из колеса PyPI для Python 3.12. Файл `requirements-ctranslate2-docker.txt` фиксирует версию и SHA-256 для Linux amd64 и arm64. При обновлении версии обновляйте оба хеша из метаданных соответствующего релиза PyPI.
+
+### Примеры запросов
+
+```powershell
+# Вертикальное видео
+curl.exe --fail-with-body "http://localhost:8001/api/v1/images/animate" -F "file=@portrait.png" -F "prompt=Камера плавно поднимается" -F "width=720" -F "height=1280" -F "duration=5" -F "generate_audio=true" -o vertical.json
+
+# Горизонтальное видео
+curl.exe --fail-with-body "http://localhost:8001/api/v1/images/animate" -F "file=@landscape.png" -F "prompt=Камера медленно приближается" -F "width=1280" -F "height=720" -F "duration=6" -o horizontal.json
+
+$result = Get-Content -Raw horizontal.json | ConvertFrom-Json
+[IO.File]::WriteAllBytes((Join-Path $PWD "animation.mp4"), [Convert]::FromBase64String($result.video_base64))
+```
+
+Каждый запрос из примеров создаёт платную задачу Provod. Для локальной проверки с подставными ответами и тестовыми видео запустите `python -m pytest -q tests/test_animation_api.py tests/test_video_processing.py`.

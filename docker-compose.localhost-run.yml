@@ -1,0 +1,25 @@
+services:
+  ai-service:
+    environment:
+      VIDEO_PUBLIC_BASE_URL_FILE: /run/video-tunnel/VIDEO_PUBLIC_BASE_URL
+    volumes:
+      - localhost_run_state:/run/video-tunnel:ro
+
+  temporary-assets:
+    profiles: [localhost-run, tunnel, tunnel-quick]
+
+  localhost-run:
+    build:
+      context: ./deploy/localhost-run
+    profiles: [localhost-run]
+    init: true
+    volumes:
+      - localhost_run_state:/run/video-tunnel
+    networks:
+      - tunnel_egress
+    depends_on:
+      - temporary-assets
+    restart: unless-stopped
+
+volumes:
+  localhost_run_state:

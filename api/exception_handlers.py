@@ -5,9 +5,16 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from service.exceptions import (AudioTranscriptionError, ImageModelError,
-                                TextModelError)
+                                TextModelError, VideoModelError)
 
 logger = logging.getLogger(__name__)
+
+
+def video_model_error_handler(request: Request, exc: VideoModelError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": "VIDEO_MODEL_ERROR", "detail": str(exc)},
+    )
 
 
 def text_model_error_handler(
