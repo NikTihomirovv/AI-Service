@@ -14,6 +14,7 @@ from service.generation_service import (ImageGenerationService,
                                         TextGenerationService)
 from service.transcription_service import TranscriptionService
 from service.ai_clients.provod_text_client import ProvodTextClient
+from service.ai_clients.lyrics_alignment_client import LyricsAlignmentClient
 
 @lru_cache(maxsize=1)
 def get_whisper_client() -> WhisperClient:
@@ -79,9 +80,14 @@ def get_image_generation_service() -> Iterator[ImageGenerationService]:
 
 
 
+@lru_cache(maxsize=1)
+def get_alignment_client() -> LyricsAlignmentClient:
+    return LyricsAlignmentClient(load_config().alignment, recognizer_factory=get_whisper_client)
+
+
 def get_transcription_service() -> TranscriptionService:
-    """Создаёт сервис распознавания с общей моделью Whisper."""
-
-    client = get_whisper_client()
-
-    return TranscriptionService(client)
+    """Модели загружаются лениво только для выбранного режима."""
+    return TranscriptionService(
+        client_factory=get_whisper_client,
+        alignment_client=get_alignment_client(),
+    )

@@ -1,5 +1,12 @@
 image_provider: "provod"
 text_provider: "provod"
+transcription_provider: "whisper"
+
+alignment:
+  language: "en" # Для русской песни: ru
+  device: "cpu"
+  model: null # Модель WhisperX по выбранному языку
+  max_duration_seconds: 300
 
 
 ollama:

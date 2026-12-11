@@ -8,6 +8,7 @@ services:
       - .env
     volumes:
       - whisper_cache:/root/.cache/huggingface
+      - alignment_cache:/root/.cache/torch
     depends_on:
       ollama:
         condition: service_healthy
@@ -35,3 +36,4 @@ services:
 volumes:
   ollama_data:
   whisper_cache:
+  alignment_cache:

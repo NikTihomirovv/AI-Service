@@ -31,13 +31,14 @@ class WhisperClient:
         self,
         audio_path: Path,
         lyrics: str | None = None,
+        language: str | None = None,
     ) -> list[dict]:
         """Распознаёт аудио с необязательной текстовой подсказкой."""
 
         try:
             segments, _ = self.model.transcribe(
                 audio=str(audio_path),
-                language=self.config.language,
+                language=language if language is not None else self.config.language,
                 beam_size=self.config.beam_size,
                 word_timestamps=True,
                 vad_filter=False,
@@ -50,8 +51,8 @@ class WhisperClient:
                 for word in segment.words or []:
                     words.append({
                         "word": word.word.strip(),
-                        "start": round(word.start, 2),
-                        "end": round(word.end, 2),
+                        "start": float(word.start),
+                        "end": float(word.end),
                     })
 
             return words

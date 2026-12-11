@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -43,6 +43,14 @@ class ProvodConfig:
 
 
 @dataclass(frozen=True)
+class AlignmentConfig:
+    language: str = "en"
+    device: str = "cpu"
+    model: str | None = None
+    max_duration_seconds: float = 300.0
+
+
+@dataclass(frozen=True)
 class AppConfig:
     ollama: OllamaConfig
     pollinations: PollinationsConfig
@@ -50,4 +58,6 @@ class AppConfig:
     image_provider: str
     text_provider: str
     provod: ProvodConfig
+    transcription_provider: str = "whisper"
+    alignment: AlignmentConfig = field(default_factory=AlignmentConfig)
 

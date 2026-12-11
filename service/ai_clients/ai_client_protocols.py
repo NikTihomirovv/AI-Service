@@ -38,6 +38,7 @@ class AudioTranscriptionClientProtocol(Protocol):
         self,
         audio_path: Path,
         lyrics: str | None = None,
+        language: str | None = None,
         ) -> list[dict]:
         """Распознаёт аудио и возвращает слова с таймкодами."""
         ...
