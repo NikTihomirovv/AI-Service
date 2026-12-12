@@ -6,3 +6,5 @@ __pycache__/
 .env
 .pytest_cache/
 animation_test*.mp4
+recovered_animation.mp4
+normalized_image_test.webp

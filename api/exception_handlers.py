@@ -11,6 +11,10 @@ logger = logging.getLogger(__name__)
 
 
 def video_model_error_handler(request: Request, exc: VideoModelError) -> JSONResponse:
+    if exc.status_code == 502:
+        logger.error("Animation failed (502): %s", exc)
+    elif exc.status_code == 503:
+        logger.warning("Animation unavailable (503): %s", exc)
     return JSONResponse(
         status_code=exc.status_code,
         content={"error": "VIDEO_MODEL_ERROR", "detail": str(exc)},

@@ -1,4 +1,11 @@
 video:
+  image_optimizer:
+    enabled: true
+    target_size_kb: 200
+    max_size_kb: 300
+    initial_quality: 90
+    min_quality: 65
+    quality_step: 5
   public_base_url: ""
   temporary_directory: "/tmp/ai-service-assets"
   image_ttl_seconds: 900

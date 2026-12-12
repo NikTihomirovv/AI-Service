@@ -10,7 +10,7 @@ from PIL import Image, UnidentifiedImageError
 
 
 ASSET_PATH = "/api/v1/assets/temporary"
-TOKEN_PATTERN = re.compile(r"[a-f0-9]{64}")
+TOKEN_PATTERN = re.compile(r"[a-f0-9]{64}(?:[.](?:jpg|png|webp))?")
 IMAGE_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
 
 
@@ -20,6 +20,28 @@ class InvalidImage(ValueError):
 
 class ImageTooLarge(InvalidImage):
     pass
+
+
+def validate_dimensions(width: int, height: int) -> None:
+    if (type(width) is not int or type(height) is not int
+            or min(width, height) < 300 or width * height > 25_000_000):
+        raise InvalidImage("Expected dimensions of at least 300x300 and at most 25 megapixels")
+
+
+def decode_image(data: bytes) -> Image.Image:
+    try:
+        with Image.open(io.BytesIO(data), formats=list(IMAGE_TYPES)) as image:
+            validate_dimensions(*image.size)
+            if getattr(image, "n_frames", 1) != 1:
+                raise InvalidImage("Expected a still image")
+            image.verify()
+        with Image.open(io.BytesIO(data), formats=list(IMAGE_TYPES)) as image:
+            image.load()
+            return image
+    except InvalidImage:
+        raise
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
+        raise InvalidImage("Expected a valid JPEG, PNG or WebP image") from exc
 
 
 class TemporaryImageStore:
@@ -32,20 +54,16 @@ class TemporaryImageStore:
         data = source.read(self.max_bytes + 1)
         if len(data) > self.max_bytes:
             raise ImageTooLarge("Image exceeds the configured byte limit")
-        try:
-            with Image.open(io.BytesIO(data), formats=list(IMAGE_TYPES)) as image:
-                if min(image.size) < 300 or image.width * image.height > 25_000_000 or image.n_frames != 1:
-                    raise InvalidImage("Expected a still image at least 300×300 and at most 25 megapixels")
-                image.verify()
-            with Image.open(io.BytesIO(data), formats=list(IMAGE_TYPES)) as image:
-                image.load()
-        except InvalidImage:
-            raise
-        except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
-            raise InvalidImage("Expected a valid JPEG, PNG or WebP image") from exc
+        decode_image(data).close()
+        return self.save_bytes(data, "")
 
+    def save_bytes(self, data: bytes, extension: str) -> str:
+        if len(data) > self.max_bytes:
+            raise ImageTooLarge("Image exceeds the configured byte limit")
+        if extension not in ("", ".jpg", ".png", ".webp"):
+            raise InvalidImage("Unsupported image extension")
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        token = secrets.token_hex(32)
+        token = secrets.token_hex(32) + extension
         path = self.directory / token
         staging = path.with_suffix(".part")
         file = staging.open("xb")
@@ -83,7 +101,7 @@ class TemporaryImageStore:
             return
         now = time.time()
         for path in self.directory.iterdir():
-            if not TOKEN_PATTERN.fullmatch(path.stem) or path.suffix not in {"", ".part"}:
+            if not TOKEN_PATTERN.fullmatch(path.name.removesuffix(".part")):
                 continue
             try:
                 expiry = path.stat().st_mtime

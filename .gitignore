@@ -5,3 +5,5 @@ __pycache__/
 *.pyc
 .idea/
 .vscode/
+recovered_animation.mp4
+normalized_image_test.webp

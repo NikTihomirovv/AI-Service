@@ -2,6 +2,7 @@ services:
   ai-service:
     environment:
       VIDEO_PUBLIC_BASE_URL_FILE: /run/video-tunnel/VIDEO_PUBLIC_BASE_URL
+      VIDEO_TUNNEL_STATE_MAX_AGE: "20"
     volumes:
       - localhost_run_state:/run/video-tunnel:ro
 

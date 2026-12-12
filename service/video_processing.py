@@ -1,5 +1,7 @@
 import io
+import logging
 import math
+import time
 import subprocess
 from dataclasses import dataclass
 from fractions import Fraction
@@ -11,6 +13,9 @@ import av
 from config.dataclasses import VideoConfig
 from service.ai_clients.ai_client_protocols import VideoOutput
 from service.exceptions import VideoModelError
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -35,9 +40,13 @@ class VideoProcessor:
             raise VideoModelError("Provod AI returned no audio track for generate_audio=true")
         resize = source.size != (output.width, output.height)
         if not resize and (output.generate_audio or not source.audio_tracks):
+            logger.info("FFmpeg skipped: video already matches output")
             return video
 
+        started = time.monotonic()
+        logger.info("FFmpeg started resize=%s input_bytes=%d", resize, len(video))
         processed = self._convert(video, source, output, resize)
+        logger.info("FFmpeg completed output_bytes=%d elapsed=%.3fs", len(processed), time.monotonic() - started)
         result = self._inspect(processed, output)
         expected_audio_tracks = source.audio_tracks if output.generate_audio else 0
         if result.size != (output.width, output.height) or result.audio_tracks != expected_audio_tracks:

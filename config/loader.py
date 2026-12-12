@@ -1,28 +1,51 @@
 
 import os
 import math
+import time
 from pathlib import Path
 from dataclasses import fields
 
 import yaml
 
-from config.dataclasses import (AlignmentConfig, AppConfig, OllamaConfig, PollinationsConfig,
+from config.dataclasses import (AlignmentConfig, AppConfig, ImageOptimizerConfig, OllamaConfig, PollinationsConfig,
                                 ProvodConfig, VideoConfig, WhisperConfig)
 
 CONFIG_PATH = Path(__file__).resolve().parent / "config.yaml"
 
 
+def read_tunnel_address(address_file: str) -> str:
+    max_age = float(os.getenv("VIDEO_TUNNEL_STATE_MAX_AGE", "0"))
+    try:
+        with Path(address_file).open(encoding="ascii") as state:
+            if max_age and time.time() - os.fstat(state.fileno()).st_mtime > max_age:
+                return ""
+            return state.read().strip()
+    except (OSError, UnicodeError):
+        return ""
+
+
 def load_video_config(data: dict) -> VideoConfig:
-    values = {}
+    options = data.get("image_optimizer", {})
+    optimizer = {}
+    for field in fields(ImageOptimizerConfig):
+        key = f"VIDEO_IMAGE_OPTIMIZER_{field.name.upper()}"
+        value = os.getenv(key, options.get(field.name, field.default))
+        if field.name == "enabled":
+            flag = str(value).lower()
+            if flag not in {"true", "false", "1", "0"}:
+                raise ValueError(f"Invalid boolean for {key}")
+            optimizer[field.name] = flag in {"true", "1"}
+        else:
+            optimizer[field.name] = int(value)
+    values = {"image_optimizer": ImageOptimizerConfig(**optimizer)}
     for field in fields(VideoConfig):
+        if field.name == "image_optimizer":
+            continue
         value = os.getenv(f"VIDEO_{field.name.upper()}", data.get(field.name, field.default))
         values[field.name] = type(field.default)(value)
     address_file = os.getenv("VIDEO_PUBLIC_BASE_URL_FILE")
     if address_file:
-        try:
-            values["public_base_url"] = Path(address_file).read_text(encoding="ascii").strip()
-        except (OSError, UnicodeError):
-            values["public_base_url"] = ""
+        values["public_base_url"] = read_tunnel_address(address_file)
     config = VideoConfig(**values)
     for value in (config.image_ttl_seconds, config.max_image_bytes, config.max_video_bytes,
                   config.poll_interval_seconds, config.timeout_seconds, config.processing_timeout_seconds):

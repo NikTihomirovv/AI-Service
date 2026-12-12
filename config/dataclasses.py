@@ -51,6 +51,22 @@ class AlignmentConfig:
 
 
 @dataclass(frozen=True)
+class ImageOptimizerConfig:
+    enabled: bool = True
+    target_size_kb: int = 200
+    max_size_kb: int = 300
+    initial_quality: int = 90
+    min_quality: int = 65
+    quality_step: int = 5
+
+    def __post_init__(self):
+        if not 0 < self.target_size_kb <= self.max_size_kb:
+            raise ValueError("Expected 0 < target_size_kb <= max_size_kb")
+        if not 1 <= self.min_quality <= self.initial_quality <= 100 or self.quality_step <= 0:
+            raise ValueError("Expected 1 <= min_quality <= initial_quality <= 100 and positive quality_step")
+
+
+@dataclass(frozen=True)
 class VideoConfig:
     public_base_url: str = ""
     temporary_directory: str = "/tmp/ai-service-assets"
@@ -64,6 +80,7 @@ class VideoConfig:
     max_source_dimension_deviation: float = 0.05
     max_source_aspect_ratio_deviation: float = 0.03
     processing_timeout_seconds: float = 120.0
+    image_optimizer: ImageOptimizerConfig = ImageOptimizerConfig()
 
 
 @dataclass(frozen=True)

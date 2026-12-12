@@ -58,5 +58,8 @@ class VideoOutput:
 
 
 class VideoModelClientProtocol(Protocol):
+    async def validate_output(self, output: VideoOutput) -> None:
+        ...
+
     async def generate(self, image_url: str, prompt: str, output: VideoOutput) -> bytes:
         ...
